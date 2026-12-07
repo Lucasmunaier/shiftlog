@@ -1,0 +1,180 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.workerName is string && data.workerName.size() <= 80 &&
+             data.currencyCode is string && data.currencyCode.size() >= 3 && data.currencyCode.size() <= 5 &&
+             data.currencySymbol is string && data.currencySymbol.size() >= 1 && data.currencySymbol.size() <= 5 &&
+             data.defaultJobId is string && data.defaultJobId.size() <= 128 &&
+             data.activeClockJobId is string && data.activeClockJobId.size() <= 128 &&
+             data.activeClockStartMillis is int && data.activeClockStartMillis >= 0 &&
+             data.activeClockBreakMinutes is int && data.activeClockBreakMinutes >= 0 && data.activeClockBreakMinutes <= 1440 &&
+             data.activeBreakStartMillis is int && data.activeBreakStartMillis >= 0 &&
+             data.profileSetupComplete is bool;
+    }
+
+    function isValidJob(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+             data.initials is string && data.initials.size() >= 1 && data.initials.size() <= 3 &&
+             data.hourlyRate is number && data.hourlyRate >= 0 && data.hourlyRate <= 10000 &&
+             data.defaultBreakMinutes is int && data.defaultBreakMinutes >= 0 && data.defaultBreakMinutes <= 240 &&
+             data.unpaidBreak is bool &&
+             data.colorHex is int &&
+             data.archived is bool;
+    }
+
+    function isValidShift(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.jobId is string && data.jobId.size() >= 1 && data.jobId.size() <= 128 &&
+             data.jobName is string && data.jobName.size() >= 1 && data.jobName.size() <= 60 &&
+             data.jobInitials is string && data.jobInitials.size() >= 1 && data.jobInitials.size() <= 3 &&
+             data.dateIso is string && data.dateIso.size() == 10 && data.dateIso.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+             data.startTime is string && data.startTime.size() == 5 && data.startTime.matches('^\\d{2}:\\d{2}$') &&
+             data.endTime is string && data.endTime.size() == 5 && data.endTime.matches('^\\d{2}:\\d{2}$') &&
+             data.startMillis is int && data.startMillis > 0 &&
+             data.endMillis is int && data.endMillis >= data.startMillis &&
+             data.breakMinutes is int && data.breakMinutes >= 0 && data.breakMinutes <= 480 &&
+             data.unpaidBreak is bool &&
+             data.hourlyRate is number && data.hourlyRate >= 0 && data.hourlyRate <= 10000 &&
+             data.tips is number && data.tips >= 0 && data.tips <= 100000 &&
+             data.notes is string && data.notes.size() <= 300 &&
+             data.source in ['MANUAL', 'CLOCK', 'OCR'];
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'workerName', 'currencyCode', 'currencySymbol',
+                         'defaultJobId', 'activeClockJobId', 'activeClockStartMillis',
+                         'activeClockBreakMinutes', 'activeBreakStartMillis',
+                         'profileSetupComplete', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'workerName', 'currencyCode', 'currencySymbol',
+                         'defaultJobId', 'activeClockJobId', 'activeClockStartMillis',
+                         'activeClockBreakMinutes', 'activeBreakStartMillis',
+                         'profileSetupComplete', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'workerName', 'currencyCode', 'currencySymbol',
+                         'defaultJobId', 'activeClockJobId', 'activeClockStartMillis',
+                         'activeClockBreakMinutes', 'activeBreakStartMillis',
+                         'profileSetupComplete', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /jobs/{jobId} {
+        allow get: if isOwner(userId) && isValidId(jobId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(jobId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'name', 'initials', 'hourlyRate',
+                           'defaultBreakMinutes', 'unpaidBreak', 'colorHex',
+                           'archived', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'name', 'initials', 'hourlyRate',
+                           'defaultBreakMinutes', 'unpaidBreak', 'colorHex',
+                           'archived', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidJob(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(jobId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidJob(incoming(), userId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'name', 'initials', 'hourlyRate', 'defaultBreakMinutes',
+                           'unpaidBreak', 'colorHex', 'archived', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(jobId);
+      }
+
+      match /shifts/{shiftId} {
+        allow get: if isOwner(userId) && isValidId(shiftId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(shiftId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'jobId', 'jobName', 'jobInitials',
+                           'dateIso', 'startTime', 'endTime', 'startMillis', 'endMillis',
+                           'breakMinutes', 'unpaidBreak', 'hourlyRate', 'tips',
+                           'notes', 'source', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'jobId', 'jobName', 'jobInitials',
+                           'dateIso', 'startTime', 'endTime', 'startMillis', 'endMillis',
+                           'breakMinutes', 'unpaidBreak', 'hourlyRate', 'tips',
+                           'notes', 'source', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidShift(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(shiftId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidShift(incoming(), userId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'jobId', 'jobName', 'jobInitials',
+                           'dateIso', 'startTime', 'endTime', 'startMillis', 'endMillis',
+                           'breakMinutes', 'unpaidBreak', 'hourlyRate', 'tips',
+                           'notes', 'source', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(shiftId);
+      }
+    }
+  }
+}

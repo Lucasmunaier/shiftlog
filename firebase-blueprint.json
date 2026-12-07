@@ -1,0 +1,123 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated worker profile, currency preference, and active clock-in state.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the user." },
+        "workerName": { "type": "string", "description": "Worker full name used to match shifts on restaurant rosters." },
+        "currencyCode": { "type": "string", "description": "ISO currency code such as EUR, GBP, USD, BRL." },
+        "currencySymbol": { "type": "string", "description": "Currency symbol such as €, £, $, R$." },
+        "defaultJobId": { "type": "string", "description": "Default selected job document ID." },
+        "activeClockJobId": { "type": "string", "description": "Job ID currently clocked in, or empty string." },
+        "activeClockStartMillis": { "type": "integer", "description": "Epoch millis when active shift started, or 0." },
+        "activeClockBreakMinutes": { "type": "integer", "description": "Accumulated break minutes for the active shift." },
+        "activeBreakStartMillis": { "type": "integer", "description": "Epoch millis when current snack break started, or 0." },
+        "profileSetupComplete": { "type": "boolean", "description": "Whether initial worker name setup has been completed." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": [
+        "userId",
+        "workerName",
+        "currencyCode",
+        "currencySymbol",
+        "defaultJobId",
+        "activeClockJobId",
+        "activeClockStartMillis",
+        "activeClockBreakMinutes",
+        "activeBreakStartMillis",
+        "profileSetupComplete",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Job": {
+      "title": "Job",
+      "description": "Workplace or restaurant configuration with hourly rate and break rules.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner UID." },
+        "name": { "type": "string", "description": "Workplace name (e.g. Coqbul)." },
+        "initials": { "type": "string", "description": "2-3 letter badge initials (e.g. CO)." },
+        "hourlyRate": { "type": "number", "description": "Base hourly pay rate in user currency." },
+        "defaultBreakMinutes": { "type": "integer", "description": "Default break duration in minutes." },
+        "unpaidBreak": { "type": "boolean", "description": "True if break minutes are unpaid and deducted." },
+        "colorHex": { "type": "integer", "description": "ARGB color integer for badge and chart display." },
+        "archived": { "type": "boolean", "description": "Whether the job is archived." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": [
+        "userId",
+        "name",
+        "initials",
+        "hourlyRate",
+        "defaultBreakMinutes",
+        "unpaidBreak",
+        "colorHex",
+        "archived",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Shift": {
+      "title": "Shift",
+      "description": "Individual logged work shift with hours, break, hourly rate, and tips.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner UID." },
+        "jobId": { "type": "string", "description": "Associated job document ID." },
+        "jobName": { "type": "string", "description": "Denormalized job name." },
+        "jobInitials": { "type": "string", "description": "Denormalized job initials." },
+        "dateIso": { "type": "string", "description": "Shift date in YYYY-MM-DD format." },
+        "startTime": { "type": "string", "description": "Start time in HH:mm format." },
+        "endTime": { "type": "string", "description": "End time in HH:mm format." },
+        "startMillis": { "type": "integer", "description": "Shift start timestamp in epoch millis." },
+        "endMillis": { "type": "integer", "description": "Shift end timestamp in epoch millis." },
+        "breakMinutes": { "type": "integer", "description": "Snack/lunch break duration in minutes." },
+        "unpaidBreak": { "type": "boolean", "description": "True if break minutes are deducted from paid hours." },
+        "hourlyRate": { "type": "number", "description": "Hourly rate applied to this shift." },
+        "tips": { "type": "number", "description": "Tips earned during this shift." },
+        "notes": { "type": "string", "description": "Optional shift notes." },
+        "source": { "type": "string", "enum": ["MANUAL", "CLOCK", "OCR"], "description": "How the shift was created." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": [
+        "userId",
+        "jobId",
+        "jobName",
+        "jobInitials",
+        "dateIso",
+        "startTime",
+        "endTime",
+        "startMillis",
+        "endMillis",
+        "breakMinutes",
+        "unpaidBreak",
+        "hourlyRate",
+        "tips",
+        "notes",
+        "source",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Per-user worker profile, currency settings, and live clock state."
+    },
+    "/users/{userId}/jobs/{jobId}": {
+      "schema": { "$ref": "#/entities/Job" },
+      "description": "User workplaces with hourly pay rates and break rules."
+    },
+    "/users/{userId}/shifts/{shiftId}": {
+      "schema": { "$ref": "#/entities/Shift" },
+      "description": "User logged work shifts including breaks, tips, and OCR-imported entries."
+    }
+  }
+}

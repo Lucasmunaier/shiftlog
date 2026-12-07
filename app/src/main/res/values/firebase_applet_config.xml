@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<resources>
+    <string name="firestore_database_id" translatable="false">ai-studio-android-shiftlog-c6897017-000c-4c86-a784-42089fc8fcfd</string>
+    <string name="recaptcha_site_key" translatable="false">6LfFrEEuAAAAAAIlGgVa73Z2GZarkjIb_EVH9cdh</string>
+</resources>

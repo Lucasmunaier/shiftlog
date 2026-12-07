@@ -1,0 +1,6 @@
+{
+  "name": "ShiftLog",
+  "description": "Work hours, tips, break tracker, and AI roster OCR scanner for shifts with calendar, summaries, and PDF/CSV export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
