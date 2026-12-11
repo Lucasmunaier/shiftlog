@@ -138,6 +138,7 @@ class ShiftRepository(
                     "workerName" to cleanName,
                     "currencyCode" to "EUR",
                     "currencySymbol" to "€",
+                    "language" to "pt",
                     "defaultJobId" to "",
                     "activeClockJobId" to "",
                     "activeClockStartMillis" to 0L,
@@ -164,7 +165,8 @@ class ShiftRepository(
         currency: CurrencyOption,
         initialJobName: String?,
         initialHourlyRate: Double,
-        initialBreakMinutes: Long
+        initialBreakMinutes: Long,
+        language: String = "pt"
     ): Result<Unit> {
         val path = "users/$userId"
         return try {
@@ -189,6 +191,7 @@ class ShiftRepository(
                 "workerName" to cleanWorkerName,
                 "currencyCode" to currency.code,
                 "currencySymbol" to currency.symbol,
+                "language" to language.lowercase(),
                 "profileSetupComplete" to true,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -197,6 +200,26 @@ class ShiftRepository(
             }
 
             db.collection("users").document(uid).update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateLanguage(userId: String, languageCode: String): Result<Unit> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireSignedInUid(userId)
+            val clean = languageCode.trim().lowercase().take(5)
+            db.collection("users").document(uid).update(
+                mapOf(
+                    "language" to clean,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -301,7 +324,8 @@ class ShiftRepository(
         hourlyRate: Double,
         defaultBreakMinutes: Long,
         unpaidBreak: Boolean,
-        colorHex: Long
+        colorHex: Long,
+        dayRates: Map<String, Double> = emptyMap()
     ): Result<String> {
         var docPath = "users/$userId/jobs"
         return try {
@@ -312,6 +336,10 @@ class ShiftRepository(
             val docRef = db.collection("users").document(uid).collection("jobs").document()
             docPath = docRef.path
 
+            val sanitizedDayRates = dayRates.mapNotNull { (day, rate) ->
+                if (rate > 0.0) day.trim().uppercase() to rate.coerceIn(0.0, 10000.0) else null
+            }.toMap()
+
             val payload = mapOf(
                 "userId" to uid,
                 "name" to cleanName,
@@ -320,6 +348,7 @@ class ShiftRepository(
                 "defaultBreakMinutes" to defaultBreakMinutes.coerceIn(0L, 240L),
                 "unpaidBreak" to unpaidBreak,
                 "colorHex" to colorHex,
+                "dayRates" to sanitizedDayRates,
                 "archived" to false,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
@@ -341,7 +370,8 @@ class ShiftRepository(
         hourlyRate: Double,
         defaultBreakMinutes: Long,
         unpaidBreak: Boolean,
-        colorHex: Long
+        colorHex: Long,
+        dayRates: Map<String, Double> = emptyMap()
     ): Result<Unit> {
         val docPath = "users/$userId/jobs/$jobId"
         return try {
@@ -350,6 +380,10 @@ class ShiftRepository(
             val cleanName = name.trim().take(60)
             require(cleanName.isNotEmpty()) { "Informe o nome do local de trabalho." }
             val initials = ShiftTimeUtils.deriveInitials(cleanName).take(3)
+
+            val sanitizedDayRates = dayRates.mapNotNull { (day, rate) ->
+                if (rate > 0.0) day.trim().uppercase() to rate.coerceIn(0.0, 10000.0) else null
+            }.toMap()
 
             db.collection("users").document(uid).collection("jobs").document(jobId)
                 .update(
@@ -360,6 +394,7 @@ class ShiftRepository(
                         "defaultBreakMinutes" to defaultBreakMinutes.coerceIn(0L, 240L),
                         "unpaidBreak" to unpaidBreak,
                         "colorHex" to colorHex,
+                        "dayRates" to sanitizedDayRates,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
@@ -469,7 +504,7 @@ class ShiftRepository(
                     "endMillis" to endMillis.coerceAtLeast(startMillis),
                     "breakMinutes" to item.breakMinutes.toLong().coerceIn(0L, 480L),
                     "unpaidBreak" to job.unpaidBreak,
-                    "hourlyRate" to job.hourlyRate.coerceIn(0.0, 10000.0),
+                    "hourlyRate" to job.getRateForDate(item.dateIso).coerceIn(0.0, 10000.0),
                     "tips" to 0.0,
                     "notes" to item.notes.trim().take(300),
                     "source" to ShiftSource.OCR.name,

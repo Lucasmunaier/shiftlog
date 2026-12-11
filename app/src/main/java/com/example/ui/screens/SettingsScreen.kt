@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -44,6 +45,8 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.CurrencyOption
 import com.example.data.model.SUPPORTED_CURRENCIES
 import com.example.data.model.UserProfile
+import com.example.ui.i18n.AppLanguage
+import com.example.ui.i18n.AppStrings
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -53,9 +56,11 @@ fun SettingsScreen(
     darkTheme: Boolean,
     onSaveWorkerName: (String) -> Unit,
     onSelectCurrency: (CurrencyOption) -> Unit,
+    onSelectLanguage: (String) -> Unit,
     onToggleDarkTheme: (Boolean) -> Unit,
     onSignOut: () -> Unit
 ) {
+    val strings = AppStrings.get(profile.language)
     var workerNameDraft by remember(profile.workerName) { mutableStateOf(profile.workerName) }
 
     Box(
@@ -69,6 +74,74 @@ fun SettingsScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // Language Selection Section (Português, English, Español)
+            item {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.Language,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = strings.languageSectionTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Text(
+                            text = strings.languageSubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            AppLanguage.entries.forEach { lang ->
+                                val selected = lang.code.equals(profile.language, ignoreCase = true)
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(
+                                            if (selected) MaterialTheme.colorScheme.primaryContainer
+                                            else MaterialTheme.colorScheme.surfaceVariant
+                                        )
+                                        .border(
+                                            width = 1.dp,
+                                            color = if (selected) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.outlineVariant,
+                                            shape = RoundedCornerShape(12.dp)
+                                        )
+                                        .clickable { onSelectLanguage(lang.code) }
+                                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                                        .testTag("lang_button_${lang.code}")
+                                ) {
+                                    Text(
+                                        text = "${lang.flag} ${lang.displayName}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                                        else MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Worker Name for OCR
             item {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
@@ -82,19 +155,19 @@ fun SettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
-                            text = "Nome para leitura da escala (OCR)",
+                            text = strings.ocrNameTitle,
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Quando você enviar a foto da escala do restaurante, usaremos este nome para encontrar exatamente os seus turnos.",
+                            text = strings.ocrNameSubtitle,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         OutlinedTextField(
                             value = workerNameDraft,
                             onValueChange = { workerNameDraft = it },
-                            label = { Text("Seu nome na escala") },
+                            label = { Text(strings.ocrNameLabel) },
                             leadingIcon = { Icon(Icons.Rounded.Badge, contentDescription = null) },
                             singleLine = true,
                             modifier = Modifier
@@ -112,12 +185,13 @@ fun SettingsScreen(
                         ) {
                             Icon(Icons.Rounded.Save, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Salvar nome")
+                            Text(strings.btnSaveName)
                         }
                     }
                 }
             }
 
+            // Currency
             item {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
@@ -131,7 +205,7 @@ fun SettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
-                            text = "Moeda dos ganhos",
+                            text = strings.currencySectionTitle,
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -170,6 +244,7 @@ fun SettingsScreen(
                 }
             }
 
+            // Dark Theme Toggle
             item {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
@@ -187,12 +262,12 @@ fun SettingsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Tema escuro (estilo HoursLog)",
+                                text = strings.darkThemeTitle,
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Interface de alto contraste ideal para conferência noturna.",
+                                text = strings.darkThemeSubtitle,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -206,6 +281,7 @@ fun SettingsScreen(
                 }
             }
 
+            // Google Account & Sign Out
             item {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
@@ -219,12 +295,12 @@ fun SettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
-                            text = "Conta Google sincronizada",
+                            text = strings.googleAccountTitle,
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = userEmail ?: "Conectado",
+                            text = userEmail ?: "Google Account",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -238,7 +314,7 @@ fun SettingsScreen(
                         ) {
                             Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Sair da conta")
+                            Text(strings.btnSignOut)
                         }
                     }
                 }

@@ -28,45 +28,101 @@ object ReportExporter {
         val sb = StringBuilder()
         // UTF-8 BOM so Excel / Google Sheets preserves € and Portuguese accents
         sb.append('\uFEFF')
-        sb.appendLine("Relatório Mensal de Horas - ShiftLog")
-        sb.appendLine("Trabalhador,${csvEscape(workerName.ifBlank { "Não definido" })}")
-        sb.appendLine("Período,${csvEscape(periodTitle)}")
-        sb.appendLine("Moeda,${csvEscape("$currencyCode ($currencySymbol)")}")
-        sb.appendLine()
-        sb.appendLine("Data,Dia,Local,Início,Fim,Pausa (min),Pausa Não Paga,Horas Pagas,Valor/Hora ($currencySymbol),Salário Base ($currencySymbol),Tips ($currencySymbol),Total ($currencySymbol),Origem,Notas")
 
         val sorted = shifts.sortedBy { it.startMillis }
-        sorted.forEach { shift ->
-            sb.appendLine(
-                listOf(
-                    shift.dateIso,
-                    ShiftTimeUtils.shortWeekdayForIso(shift.dateIso),
-                    csvEscape(shift.jobName),
-                    shift.startTime,
-                    shift.endTime,
-                    shift.breakMinutes.toString(),
-                    if (shift.unpaidBreak) "Sim" else "Não",
-                    String.format(Locale.US, "%.2f", shift.paidHours),
-                    String.format(Locale.US, "%.2f", shift.hourlyRate),
-                    String.format(Locale.US, "%.2f", shift.basePay),
-                    String.format(Locale.US, "%.2f", shift.tips),
-                    String.format(Locale.US, "%.2f", shift.totalPay),
-                    shift.source,
-                    csvEscape(shift.notes)
-                ).joinToString(",")
-            )
-        }
-
-        val totalMinutes = sorted.sumOf { it.paidMinutes }
+        val totalPaidMin = sorted.sumOf { it.paidMinutes }
         val totalBreakMin = sorted.sumOf { it.breakMinutes }
         val totalBase = sorted.sumOf { it.basePay }
         val totalTips = sorted.sumOf { it.tips }
         val grandTotal = totalBase + totalTips
+        val periodCapitalized = periodTitle.replaceFirstChar { it.uppercase() }
 
+        // --- SEÇÃO 1: CABEÇALHO DO RELATÓRIO (Idêntico ao topo do PDF) ---
+        sb.appendLine("ShiftLog • Relatório Mensal de Horas")
+        sb.appendLine("Trabalhador;${csvEscape(workerName.ifBlank { "Não informado" })}")
+        sb.appendLine("Período;$periodCapitalized")
+        sb.appendLine("Moeda;$currencyCode ($currencySymbol)")
         sb.appendLine()
+
+        // --- SEÇÃO 2: RESUMO DO PERÍODO (Idêntico ao quadro de Resumo do PDF) ---
+        sb.appendLine("RESUMO DO PERÍODO")
+        sb.appendLine("Indicador;Valor")
+        sb.appendLine("Turnos Trabalhados;${sorted.size} turnos")
+        sb.appendLine("Horas Pagas;${ShiftTimeUtils.formatDurationMinutes(totalPaidMin)}")
+        sb.appendLine("Pausas para Lanche;${ShiftTimeUtils.formatDurationMinutes(totalBreakMin)}")
+        sb.appendLine("Salário Base;${ShiftTimeUtils.formatCurrency(totalBase, currencySymbol)}")
+        sb.appendLine("Tips (Gorjetas);${ShiftTimeUtils.formatCurrency(totalTips, currencySymbol)}")
+        sb.appendLine("TOTAL RECEBIDO;${ShiftTimeUtils.formatCurrency(grandTotal, currencySymbol)}")
+        sb.appendLine()
+
+        // --- SEÇÃO 3: POR LOCAL DE TRABALHO (Idêntico à seção do PDF) ---
+        val byJob = sorted.groupBy { it.jobName }
+        if (byJob.isNotEmpty()) {
+            sb.appendLine("POR LOCAL DE TRABALHO")
+            sb.appendLine("Local;Turnos;Horas Pagas;Salário Base;Tips;Total")
+            byJob.forEach { (jobName, jobShifts) ->
+                val jMin = jobShifts.sumOf { it.paidMinutes }
+                val jBase = jobShifts.sumOf { it.basePay }
+                val jTips = jobShifts.sumOf { it.tips }
+                val jTotal = jBase + jTips
+                sb.appendLine(
+                    listOf(
+                        csvEscape(jobName),
+                        "${jobShifts.size} turnos",
+                        ShiftTimeUtils.formatDurationMinutes(jMin),
+                        ShiftTimeUtils.formatCurrency(jBase, currencySymbol),
+                        ShiftTimeUtils.formatCurrency(jTips, currencySymbol),
+                        ShiftTimeUtils.formatCurrency(jTotal, currencySymbol)
+                    ).joinToString(";")
+                )
+            }
+            sb.appendLine()
+        }
+
+        // --- SEÇÃO 4: DETALHAMENTO DE TURNOS (Exatamente as colunas do PDF) ---
+        sb.appendLine("DETALHAMENTO DE TURNOS")
+        sb.appendLine("Data;Local;Horário;Pausa;Horas Pagas;Salário Base;Tips;Total;Observações")
+
+        sorted.forEach { shift ->
+            val formattedDate = ShiftTimeUtils.formatDateWithWeekday(shift.dateIso)
+            val timeRange = "${shift.startTime} – ${shift.endTime}"
+            val breakStr = "${shift.breakMinutes}m"
+            val paidHoursStr = ShiftTimeUtils.formatDurationMinutes(shift.paidMinutes)
+            val baseStr = ShiftTimeUtils.formatCurrency(shift.basePay, currencySymbol)
+            val tipsStr = ShiftTimeUtils.formatCurrency(shift.tips, currencySymbol)
+            val totalStr = ShiftTimeUtils.formatCurrency(shift.totalPay, currencySymbol)
+            val notesStr = if (shift.notes.isNotBlank()) csvEscape(shift.notes) else "-"
+
+            sb.appendLine(
+                listOf(
+                    formattedDate,
+                    csvEscape(shift.jobName),
+                    timeRange,
+                    breakStr,
+                    paidHoursStr,
+                    baseStr,
+                    tipsStr,
+                    totalStr,
+                    notesStr
+                ).joinToString(";")
+            )
+        }
+
+        // --- LINHA DE TOTAL GERAL ALINHADA RIGOROSAMENTE COM AS COLUNAS ---
         sb.appendLine(
-            "TOTAL,,,,,$totalBreakMin,,${String.format(Locale.US, "%.2f", totalMinutes / 60.0)},,${String.format(Locale.US, "%.2f", totalBase)},${String.format(Locale.US, "%.2f", totalTips)},${String.format(Locale.US, "%.2f", grandTotal)},,"
+            listOf(
+                "TOTAL GERAL",
+                "${sorted.size} turnos",
+                "-",
+                ShiftTimeUtils.formatDurationMinutes(totalBreakMin),
+                ShiftTimeUtils.formatDurationMinutes(totalPaidMin),
+                ShiftTimeUtils.formatCurrency(totalBase, currencySymbol),
+                ShiftTimeUtils.formatCurrency(totalTips, currencySymbol),
+                ShiftTimeUtils.formatCurrency(grandTotal, currencySymbol),
+                "-"
+            ).joinToString(";")
         )
+
         return sb.toString()
     }
 
@@ -74,6 +130,15 @@ object ReportExporter {
         outputStream: OutputStream,
         workerName: String,
         monthKey: YearMonthKey,
+        currencySymbol: String,
+        currencyCode: String,
+        shifts: List<Shift>
+    ) = writePdfReport(outputStream, workerName, monthKey.displayTitle(), currencySymbol, currencyCode, shifts)
+
+    fun writePdfReport(
+        outputStream: OutputStream,
+        workerName: String,
+        periodTitle: String,
         currencySymbol: String,
         currencyCode: String,
         shifts: List<Shift>
@@ -136,7 +201,7 @@ object ReportExporter {
         // Header
         canvas.drawText("ShiftLog • Relatório Mensal de Horas", margin, y, titlePaint)
         y += 18f
-        val periodLabel = monthKey.displayTitle().replaceFirstChar { it.uppercase() }
+        val periodLabel = periodTitle.replaceFirstChar { it.uppercase() }
         canvas.drawText(
             "Trabalhador: ${workerName.ifBlank { "Não informado" }}   |   Período: $periodLabel   |   Moeda: $currencyCode ($currencySymbol)",
             margin,
@@ -240,11 +305,29 @@ object ReportExporter {
         currencySymbol: String,
         currencyCode: String,
         shifts: List<Shift>
+    ): Intent = createSharePdfIntent(
+        context = context,
+        workerName = workerName,
+        periodTitle = monthKey.displayTitle(),
+        fileSlug = monthKey.toIsoPrefix(),
+        currencySymbol = currencySymbol,
+        currencyCode = currencyCode,
+        shifts = shifts
+    )
+
+    fun createSharePdfIntent(
+        context: Context,
+        workerName: String,
+        periodTitle: String,
+        fileSlug: String,
+        currencySymbol: String,
+        currencyCode: String,
+        shifts: List<Shift>
     ): Intent {
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val file = File(dir, "ShiftLog_${monthKey.toIsoPrefix()}.pdf")
+        val file = File(dir, "ShiftLog_${fileSlug}.pdf")
         FileOutputStream(file).use { out ->
-            writePdfReport(out, workerName, monthKey, currencySymbol, currencyCode, shifts)
+            writePdfReport(out, workerName, periodTitle, currencySymbol, currencyCode, shifts)
         }
         val uri: Uri = FileProvider.getUriForFile(
             context,
@@ -254,7 +337,7 @@ object ReportExporter {
         return Intent(Intent.ACTION_SEND).apply {
             type = "application/pdf"
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, "ShiftLog Relatório ${monthKey.displayTitle()}")
+            putExtra(Intent.EXTRA_SUBJECT, "ShiftLog Relatório $periodTitle")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
     }
@@ -266,10 +349,28 @@ object ReportExporter {
         currencySymbol: String,
         currencyCode: String,
         shifts: List<Shift>
+    ): Intent = createShareCsvIntent(
+        context = context,
+        workerName = workerName,
+        periodTitle = monthKey.displayTitle(),
+        fileSlug = monthKey.toIsoPrefix(),
+        currencySymbol = currencySymbol,
+        currencyCode = currencyCode,
+        shifts = shifts
+    )
+
+    fun createShareCsvIntent(
+        context: Context,
+        workerName: String,
+        periodTitle: String,
+        fileSlug: String,
+        currencySymbol: String,
+        currencyCode: String,
+        shifts: List<Shift>
     ): Intent {
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val file = File(dir, "ShiftLog_${monthKey.toIsoPrefix()}.csv")
-        val csv = buildCsvContent(workerName, monthKey.displayTitle(), currencySymbol, currencyCode, shifts)
+        val file = File(dir, "ShiftLog_${fileSlug}.csv")
+        val csv = buildCsvContent(workerName, periodTitle, currencySymbol, currencyCode, shifts)
         file.writeText(csv, Charsets.UTF_8)
         val uri: Uri = FileProvider.getUriForFile(
             context,
@@ -279,14 +380,14 @@ object ReportExporter {
         return Intent(Intent.ACTION_SEND).apply {
             type = "text/csv"
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, "ShiftLog Planilha ${monthKey.displayTitle()}")
+            putExtra(Intent.EXTRA_SUBJECT, "ShiftLog Planilha $periodTitle")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
     }
 
     private fun csvEscape(value: String): String {
-        val clean = value.replace("\n", " ").replace("\r", " ")
-        return if (clean.contains(",") || clean.contains("\"")) {
+        val clean = value.replace("\n", " ").replace("\r", " ").trim()
+        return if (clean.contains(";") || clean.contains(",") || clean.contains("\"")) {
             "\"${clean.replace("\"", "\"\"")}\""
         } else {
             clean

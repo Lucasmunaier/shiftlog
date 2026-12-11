@@ -1,0 +1,14 @@
+﻿ShiftLog — Relatório de Turnos;dezembro de 2026
+Trabalhador;Lucas
+Moeda;EUR (€)
+Resumo;7 turnos;Horas Pagas: 53h 14m;Base: €753,26;Tips: €0,00;Total: €753,26
+
+Data;Local;Início;Fim;Pausa (min);Pausa Descontada;Horas Pagas;Valor/h (€);Base (€);Tips (€);Total (€);Origem;Observações
+04/12/2026;Coqbul;17:00;20:32;0;Não;3h 32m;€14,15;€50,00;€0,00;€50,00;Manual;
+05/12/2026;Coqbul;14:00;01:00;30;Sim;10h 30m;€14,15;€148,58;€0,00;€148,58;Manual;
+06/12/2026;Coqbul;15:00;22:42;30;Sim;7h 12m;€14,15;€101,88;€0,00;€101,88;Manual;
+10/12/2026;Coqbul;17:00;23:00;0;Sim;6h 00m;€14,15;€84,90;€0,00;€84,90;OCR;KP'S SECTION
+11/12/2026;Coqbul;17:00;00:00;0;Sim;7h 00m;€14,15;€99,05;€0,00;€99,05;OCR;KP'S SECTION
+12/12/2026;Coqbul;12:00;00:00;0;Sim;12h 00m;€14,15;€169,80;€0,00;€169,80;OCR;KP'S SECTION
+13/12/2026;Coqbul;11:00;18:00;0;Sim;7h 00m;€14,15;€99,05;€0,00;€99,05;OCR;KP'S SECTION
+TOTAL;7 turnos;;;60;;53h 14m;;€753,26;€0,00;€753,26;;

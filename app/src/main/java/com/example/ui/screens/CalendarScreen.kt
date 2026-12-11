@@ -69,6 +69,7 @@ fun CalendarScreen(
     shiftsForMonth: List<Shift>,
     currencySymbol: String,
     isGridMode: Boolean,
+    language: String = "pt",
     onToggleGridMode: () -> Unit,
     onPreviousMonth: () -> Unit,
     onNextMonth: () -> Unit,
@@ -140,7 +141,7 @@ fun CalendarScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = selectedMonth.displayTitle(),
+                                text = selectedMonth.displayTitle(language),
                                 style = MaterialTheme.typography.titleLarge,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 fontWeight = FontWeight.Bold
@@ -209,6 +210,7 @@ fun CalendarScreen(
                                     dateIso = dateIso,
                                     shifts = dayShifts,
                                     currencySymbol = currencySymbol,
+                                    language = language,
                                     onAddForDay = { onAddShiftForDate(dateIso) },
                                     onEditShift = onEditShift
                                 )
@@ -224,6 +226,7 @@ fun CalendarScreen(
                                 shiftsByDate = shiftsByDate,
                                 selectedDateIso = selectedGridDateIso,
                                 todayIso = todayIso,
+                                language = language,
                                 onSelectDate = { selectedGridDateIso = it }
                             )
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -298,11 +301,12 @@ private fun TimelineDayRow(
     dateIso: String,
     shifts: List<Shift>,
     currencySymbol: String,
+    language: String = "pt",
     onAddForDay: () -> Unit,
     onEditShift: (Shift) -> Unit
 ) {
     val dow = ShiftTimeUtils.dayOfWeekForIso(dateIso)
-    val weekdayShort = ShiftTimeUtils.shortWeekdayForIso(dateIso)
+    val weekdayShort = ShiftTimeUtils.localizedWeekdayShort(dow, language)
     val dayTextColor = when (dow) {
         Calendar.SUNDAY -> SundayRose
         Calendar.SATURDAY -> SaturdayBlue
@@ -494,9 +498,14 @@ private fun MonthGridView(
     shiftsByDate: Map<String, List<Shift>>,
     selectedDateIso: String,
     todayIso: String,
+    language: String = "pt",
     onSelectDate: (String) -> Unit
 ) {
-    val weekHeaders = listOf("Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom")
+    val weekHeaders = when (language.lowercase()) {
+        "en" -> listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+        "es" -> listOf("Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom")
+        else -> listOf("Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom")
+    }
     val leadingBlanks = monthKey.firstDayOfWeekMondayFirst()
     val totalCells = leadingBlanks + daysInMonth
     val rows = (totalCells + 6) / 7

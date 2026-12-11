@@ -24,17 +24,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,8 +46,10 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -59,11 +64,22 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.JOB_COLOR_PALETTE
 import com.example.data.model.Job
 import com.example.data.model.Shift
+import com.example.ui.i18n.AppStrings
 import com.example.ui.theme.BreakAmber
 import com.example.ui.theme.EmeraldMint
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.util.ShiftTimeUtils
 import java.util.Locale
+
+private val WEEKDAY_KEYS = listOf(
+    "SUNDAY",
+    "SATURDAY",
+    "FRIDAY",
+    "THURSDAY",
+    "WEDNESDAY",
+    "TUESDAY",
+    "MONDAY"
+)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -73,6 +89,7 @@ fun ShiftEditorSheet(
     initialDateIso: String,
     defaultJob: Job?,
     currencySymbol: String,
+    language: String = "pt",
     onDismiss: () -> Unit,
     onSave: (
         existingShiftId: String?,
@@ -88,6 +105,7 @@ fun ShiftEditorSheet(
     ) -> Unit,
     onDelete: ((String) -> Unit)? = null
 ) {
+    val strings = AppStrings.get(language)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedJob by remember {
         mutableStateOf(
@@ -105,8 +123,12 @@ fun ShiftEditorSheet(
     var unpaidBreak by remember {
         mutableStateOf(initialShift?.unpaidBreak ?: selectedJob?.unpaidBreak ?: true)
     }
+
+    val initialCalculatedRate = remember(selectedJob, dateIso) {
+        initialShift?.hourlyRate ?: selectedJob?.getRateForDate(dateIso) ?: 13.50
+    }
     var hourlyRateText by remember {
-        mutableStateOf(String.format(Locale.US, "%.2f", initialShift?.hourlyRate ?: selectedJob?.hourlyRate ?: 13.50))
+        mutableStateOf(String.format(Locale.US, "%.2f", initialCalculatedRate))
     }
     var tipsText by remember {
         mutableStateOf(if ((initialShift?.tips ?: 0.0) > 0.0) String.format(Locale.US, "%.2f", initialShift!!.tips) else "")
@@ -117,6 +139,17 @@ fun ShiftEditorSheet(
     var pickingStartTime by remember { mutableStateOf(false) }
     var pickingEndTime by remember { mutableStateOf(false) }
 
+    // When date or job changes, automatically update the rate for a new shift
+    LaunchedEffect(selectedJob?.id, dateIso) {
+        if (initialShift == null) {
+            val job = selectedJob ?: return@LaunchedEffect
+            val expectedRate = job.getRateForDate(dateIso)
+            hourlyRateText = String.format(Locale.US, "%.2f", expectedRate)
+            breakMinutesText = job.defaultBreakMinutes.toString()
+            unpaidBreak = job.unpaidBreak
+        }
+    }
+
     val (startMillis, endMillis) = ShiftTimeUtils.computeShiftEpochRange(dateIso, startTime, endTime)
     val rawMin = ((endMillis - startMillis).coerceAtLeast(0L)) / 60_000L
     val breakMin = breakMinutesText.toLongOrNull()?.coerceIn(0L, 480L) ?: 0L
@@ -125,6 +158,10 @@ fun ShiftEditorSheet(
     val tips = tipsText.replace(",", ".").toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
     val basePay = (paidMin / 60.0) * rate
     val totalPay = basePay + tips
+
+    val dayName = ShiftTimeUtils.dayOfWeekNameForIso(dateIso)
+    val specialDayRate = selectedJob?.dayRates?.get(dayName)
+    val isSpecialRateActive = specialDayRate != null && specialDayRate > 0.0 && specialDayRate != selectedJob?.hourlyRate
 
     if (showDatePicker) {
         val initialMillis = ShiftTimeUtils.parseIsoToCalendar(dateIso)?.timeInMillis ?: System.currentTimeMillis()
@@ -137,10 +174,10 @@ fun ShiftEditorSheet(
                         dateIso = ShiftTimeUtils.millisToIsoDate(picked)
                     }
                     showDatePicker = false
-                }) { Text("Confirmar") }
+                }) { Text(strings.saveJob) }
             },
             dismissButton = {
-                TextButton(onClick = { showDatePicker = false }) { Text("Cancelar") }
+                TextButton(onClick = { showDatePicker = false }) { Text(strings.cancel) }
             }
         ) {
             DatePicker(state = datePickerState)
@@ -160,7 +197,7 @@ fun ShiftEditorSheet(
                 pickingStartTime = false
                 pickingEndTime = false
             },
-            title = { Text(if (pickingStartTime) "Horário de entrada" else "Horário de saída") },
+            title = { Text(if (pickingStartTime) strings.startTimeLabel else strings.endTimeLabel) },
             text = { TimePicker(state = timeState) },
             confirmButton = {
                 TextButton(onClick = {
@@ -174,7 +211,7 @@ fun ShiftEditorSheet(
                 TextButton(onClick = {
                     pickingStartTime = false
                     pickingEndTime = false
-                }) { Text("Cancelar") }
+                }) { Text(strings.cancel) }
             }
         )
     }
@@ -198,7 +235,7 @@ fun ShiftEditorSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (initialShift == null) "Registrar Turno" else "Editar Turno",
+                    text = if (initialShift == null) strings.registerShiftTitle else strings.editShiftTitle,
                     style = MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -206,16 +243,16 @@ fun ShiftEditorSheet(
                     IconButton(onClick = { onDelete(initialShift.id) }) {
                         Icon(
                             imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = "Excluir turno",
+                            contentDescription = strings.deleteShift,
                             tint = MaterialTheme.colorScheme.error
                         )
                     }
                 }
             }
 
-            // Job chips
+            // Job selection
             Text(
-                text = "Local de trabalho",
+                text = strings.workplaceLabel,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -239,11 +276,6 @@ fun ShiftEditorSheet(
                             )
                             .clickable {
                                 selectedJob = job
-                                if (initialShift == null) {
-                                    hourlyRateText = String.format(Locale.US, "%.2f", job.hourlyRate)
-                                    breakMinutesText = job.defaultBreakMinutes.toString()
-                                    unpaidBreak = job.unpaidBreak
-                                }
                             }
                             .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
@@ -264,7 +296,37 @@ fun ShiftEditorSheet(
             ) {
                 Icon(Icons.Rounded.CalendarToday, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Data: $dateIso (${ShiftTimeUtils.shortWeekdayForIso(dateIso)})")
+                Text("${strings.dateLabel}: ${ShiftTimeUtils.formatDateWithWeekday(dateIso, language)}")
+            }
+
+            // Highlight special Sunday / day rate if active
+            if (isSpecialRateActive && specialDayRate != null) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Star,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        val dowShort = ShiftTimeUtils.localizedWeekdayShort(ShiftTimeUtils.dayOfWeekForIso(dateIso), language)
+                        Text(
+                            text = String.format(strings.specialDayRateApplied, dowShort) +
+                                    " (${ShiftTimeUtils.formatCurrency(specialDayRate, currencySymbol)}/h)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
             }
 
             Row(
@@ -278,7 +340,7 @@ fun ShiftEditorSheet(
                 ) {
                     Icon(Icons.Rounded.AccessTime, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Entrada: $startTime", fontFamily = JetBrainsMonoFamily)
+                    Text("${strings.startTimeLabel}: $startTime", fontFamily = JetBrainsMonoFamily)
                 }
                 OutlinedButton(
                     onClick = { pickingEndTime = true },
@@ -287,13 +349,13 @@ fun ShiftEditorSheet(
                 ) {
                     Icon(Icons.Rounded.AccessTime, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Saída: $endTime", fontFamily = JetBrainsMonoFamily)
+                    Text("${strings.endTimeLabel}: $endTime", fontFamily = JetBrainsMonoFamily)
                 }
             }
 
             // Break presets + input
             Text(
-                text = "Pausa para lanche (minutos)",
+                text = strings.breakMinutesLabel,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -340,7 +402,7 @@ fun ShiftEditorSheet(
                     modifier = Modifier.weight(1.2f)
                 ) {
                     Text(
-                        text = "Descontar pausa",
+                        text = strings.deductBreakSwitch,
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -356,7 +418,7 @@ fun ShiftEditorSheet(
                 OutlinedTextField(
                     value = hourlyRateText,
                     onValueChange = { hourlyRateText = it },
-                    label = { Text("Valor/hora ($currencySymbol)") },
+                    label = { Text(String.format(strings.hourlyRateInputLabel, currencySymbol)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier
@@ -366,7 +428,7 @@ fun ShiftEditorSheet(
                 OutlinedTextField(
                     value = tipsText,
                     onValueChange = { tipsText = it },
-                    label = { Text("Tips ($currencySymbol)") },
+                    label = { Text(String.format(strings.tipsInputLabel, currencySymbol)) },
                     placeholder = { Text("0.00") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
@@ -401,8 +463,8 @@ fun ShiftEditorSheet(
             OutlinedTextField(
                 value = notes,
                 onValueChange = { notes = it.take(300) },
-                label = { Text("Observações (opcional)") },
-                placeholder = { Text("Ex: Jantar movimentado, salão...") },
+                label = { Text(strings.notesLabel) },
+                placeholder = { Text(strings.notesPlaceholder) },
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -418,12 +480,16 @@ fun ShiftEditorSheet(
             ) {
                 Column {
                     Text(
-                        text = "Horas pagas: ${ShiftTimeUtils.formatDurationMinutes(paidMin)}",
+                        text = String.format(strings.paidHoursLabel, ShiftTimeUtils.formatDurationMinutes(paidMin)),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Base ${ShiftTimeUtils.formatCurrency(basePay, currencySymbol)} + Tips ${ShiftTimeUtils.formatCurrency(tips, currencySymbol)}",
+                        text = String.format(
+                            strings.basePayLabel,
+                            ShiftTimeUtils.formatCurrency(basePay, currencySymbol),
+                            ShiftTimeUtils.formatCurrency(tips, currencySymbol)
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -461,7 +527,7 @@ fun ShiftEditorSheet(
                     .testTag("save_shift_button")
             ) {
                 Text(
-                    text = if (initialShift == null) "Salvar Turno" else "Atualizar Turno",
+                    text = if (initialShift == null) strings.saveShift else strings.updateShift,
                     style = MaterialTheme.typography.titleMedium
                 )
             }
@@ -469,10 +535,12 @@ fun ShiftEditorSheet(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun JobEditorDialog(
     initialJob: Job?,
     currencySymbol: String,
+    language: String = "pt",
     onDismiss: () -> Unit,
     onSave: (
         existingJobId: String?,
@@ -480,9 +548,11 @@ fun JobEditorDialog(
         hourlyRate: Double,
         defaultBreakMinutes: Long,
         unpaidBreak: Boolean,
-        colorHex: Long
+        colorHex: Long,
+        dayRates: Map<String, Double>
     ) -> Unit
 ) {
+    val strings = AppStrings.get(language)
     var name by remember { mutableStateOf(initialJob?.name ?: "") }
     var rateText by remember {
         mutableStateOf(String.format(Locale.US, "%.2f", initialJob?.hourlyRate ?: 13.50))
@@ -493,25 +563,68 @@ fun JobEditorDialog(
     var unpaidBreak by remember { mutableStateOf(initialJob?.unpaidBreak ?: true) }
     var selectedColor by remember { mutableLongStateOf(initialJob?.colorHex ?: JOB_COLOR_PALETTE.first()) }
 
+    // Day rates state
+    val dayRateTexts = remember {
+        mutableStateMapOf<String, String>().apply {
+            initialJob?.dayRates?.forEach { (day, rate) ->
+                put(day.uppercase(), String.format(Locale.US, "%.2f", rate))
+            }
+        }
+    }
+    var enabledDays by remember {
+        mutableStateOf(
+            initialJob?.dayRates?.filter { it.value > 0.0 }?.keys?.map { it.uppercase() }?.toSet() ?: emptySet()
+        )
+    }
+
+    fun getDayLabel(dayKey: String): String = when (dayKey) {
+        "SUNDAY" -> strings.daySunday
+        "SATURDAY" -> strings.daySaturday
+        "FRIDAY" -> strings.dayFriday
+        "THURSDAY" -> strings.dayThursday
+        "WEDNESDAY" -> strings.dayWednesday
+        "TUESDAY" -> strings.dayTuesday
+        "MONDAY" -> strings.dayMonday
+        else -> dayKey
+    }
+
+    fun getDayShort(dayKey: String): String = when (dayKey) {
+        "SUNDAY" -> strings.daySunShort
+        "SATURDAY" -> strings.daySatShort
+        "FRIDAY" -> strings.dayFriShort
+        "THURSDAY" -> strings.dayThuShort
+        "WEDNESDAY" -> strings.dayWedShort
+        "TUESDAY" -> strings.dayTueShort
+        "MONDAY" -> strings.dayMonShort
+        else -> dayKey.take(3)
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initialJob == null) "Novo local de trabalho" else "Editar local") },
+        title = {
+            Text(if (initialJob == null) strings.newJobDialogTitle else strings.editJobDialogTitle)
+        },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it.take(60) },
-                    label = { Text("Nome (ex: Coqbul)") },
+                    label = { Text(strings.jobNameLabel) },
+                    placeholder = { Text(strings.jobNamePlaceholder) },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("job_name_input")
                 )
+
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
                         value = rateText,
                         onValueChange = { rateText = it },
-                        label = { Text("Valor/h ($currencySymbol)") },
+                        label = { Text(String.format(strings.baseHourlyRateLabel, currencySymbol)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
@@ -519,25 +632,35 @@ fun JobEditorDialog(
                     OutlinedTextField(
                         value = breakText,
                         onValueChange = { breakText = it.filter(Char::isDigit) },
-                        label = { Text("Pausa (min)") },
+                        label = { Text(strings.defaultBreakLabel) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
                 }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Pausa não remunerada (descontar)")
+                    Text(
+                        text = strings.unpaidBreakSwitch,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f)
+                    )
                     Switch(checked = unpaidBreak, onCheckedChange = { unpaidBreak = it })
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+
+                // Color picker
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     JOB_COLOR_PALETTE.forEach { hex ->
                         Box(
                             modifier = Modifier
-                                .size(30.dp)
+                                .size(28.dp)
                                 .clip(CircleShape)
                                 .background(Color(hex))
                                 .border(
@@ -549,6 +672,97 @@ fun JobEditorDialog(
                         )
                     }
                 }
+
+                // Day-of-week rates section (Ireland Sunday pay / Weekend rates)
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.Star,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = strings.customDayRatesTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+
+                        Text(
+                            text = strings.customDayRatesHint,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        // Day chips
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            WEEKDAY_KEYS.forEach { dayKey ->
+                                val isEnabled = enabledDays.contains(dayKey)
+                                val isSunday = dayKey == "SUNDAY"
+                                FilterChip(
+                                    selected = isEnabled,
+                                    onClick = {
+                                        if (isEnabled) {
+                                            enabledDays = enabledDays - dayKey
+                                        } else {
+                                            enabledDays = enabledDays + dayKey
+                                            if (dayRateTexts[dayKey].isNullOrBlank()) {
+                                                val base = rateText.replace(",", ".").toDoubleOrNull() ?: 13.50
+                                                val suggested = if (isSunday) base + 3.00 else base + 1.50
+                                                dayRateTexts[dayKey] = String.format(Locale.US, "%.2f", suggested)
+                                            }
+                                        }
+                                    },
+                                    label = {
+                                        Text(
+                                            text = if (isSunday) "⭐ ${getDayShort(dayKey)}" else getDayShort(dayKey),
+                                            fontWeight = if (isSunday) FontWeight.Bold else FontWeight.Normal
+                                        )
+                                    }
+                                )
+                            }
+                        }
+
+                        // Input fields for enabled days
+                        WEEKDAY_KEYS.filter { enabledDays.contains(it) }.forEach { dayKey ->
+                            val isSunday = dayKey == "SUNDAY"
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = if (isSunday) "⭐ ${getDayLabel(dayKey)}" else getDayLabel(dayKey),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (isSunday) FontWeight.Bold else FontWeight.Normal,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedTextField(
+                                    value = dayRateTexts[dayKey] ?: "",
+                                    onValueChange = { dayRateTexts[dayKey] = it },
+                                    label = { Text("$currencySymbol/h") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    singleLine = true,
+                                    modifier = Modifier.width(130.dp)
+                                )
+                            }
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
@@ -556,16 +770,22 @@ fun JobEditorDialog(
                 onClick = {
                     val rate = rateText.replace(",", ".").toDoubleOrNull() ?: 13.50
                     val brk = breakText.toLongOrNull() ?: 30L
-                    onSave(initialJob?.id, name.trim(), rate, brk, unpaidBreak, selectedColor)
+                    val parsedDayRates = enabledDays.mapNotNull { dayKey ->
+                        val textVal = dayRateTexts[dayKey] ?: ""
+                        val parsed = textVal.replace(",", ".").toDoubleOrNull()
+                        if (parsed != null && parsed > 0.0) dayKey to parsed else null
+                    }.toMap()
+
+                    onSave(initialJob?.id, name.trim(), rate, brk, unpaidBreak, selectedColor, parsedDayRates)
                 },
                 enabled = name.trim().isNotEmpty(),
                 modifier = Modifier.testTag("save_job_button")
             ) {
-                Text("Salvar")
+                Text(strings.saveJob)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancelar") }
+            TextButton(onClick = onDismiss) { Text(strings.cancel) }
         }
     )
 }
@@ -574,26 +794,28 @@ fun JobEditorDialog(
 fun ClockOutDialog(
     job: Job,
     currencySymbol: String,
+    language: String = "pt",
     onDismiss: () -> Unit,
     onConfirmClockOut: (tips: Double, notes: String) -> Unit
 ) {
+    val strings = AppStrings.get(language)
     var tipsText by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Encerrar turno • ${job.name}") },
+        title = { Text(String.format(strings.clockOutDialogTitle, job.name)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "Informe as gorjetas (tips) recebidas hoje antes de salvar o turno.",
+                    text = strings.clockOutTipsHint,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 OutlinedTextField(
                     value = tipsText,
                     onValueChange = { tipsText = it },
-                    label = { Text("Tips ($currencySymbol)") },
+                    label = { Text(String.format(strings.tipsInputLabel, currencySymbol)) },
                     placeholder = { Text("0.00") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
@@ -602,7 +824,8 @@ fun ClockOutDialog(
                 OutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it.take(300) },
-                    label = { Text("Observações (opcional)") },
+                    label = { Text(strings.notesLabel) },
+                    placeholder = { Text(strings.notesPlaceholder) },
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -612,11 +835,11 @@ fun ClockOutDialog(
                 val tips = tipsText.replace(",", ".").toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
                 onConfirmClockOut(tips, notes)
             }) {
-                Text("Salvar Turno")
+                Text(strings.finishShiftButton)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Voltar") }
+            TextButton(onClick = onDismiss) { Text(strings.backButton) }
         }
     )
 }

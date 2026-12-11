@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.rounded.Coffee
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Button
@@ -36,6 +38,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.Job
 import com.example.data.model.Shift
 import com.example.data.model.UserProfile
+import com.example.ui.i18n.AppStrings
 import com.example.ui.theme.BreakAmber
 import com.example.ui.theme.BreakAmberContainer
 import com.example.ui.theme.DangerRose
@@ -62,6 +66,7 @@ fun ClockScreen(
     selectedJob: Job?,
     recentShifts: List<Shift>,
     nowMillis: Long,
+    language: String = "pt",
     onSelectJobClicked: () -> Unit,
     onCreateFirstJob: () -> Unit,
     onClockIn: (Job) -> Unit,
@@ -70,6 +75,7 @@ fun ClockScreen(
     onManualEntryClicked: () -> Unit,
     onScanRosterClicked: () -> Unit
 ) {
+    val strings = AppStrings.get(language)
     val activeJob = jobs.firstOrNull { it.id == profile.activeClockJobId } ?: selectedJob
     val isClockedIn = profile.isClockedIn && activeJob != null
     val elapsedMillis = if (isClockedIn) (nowMillis - profile.activeClockStartMillis).coerceAtLeast(0L) else 0L
@@ -82,8 +88,13 @@ fun ClockScreen(
             elapsedMillis
         }
     } else 0L
+
+    val todayIso = remember { ShiftTimeUtils.todayIso() }
+    val effectiveRate = activeJob?.getRateForDate(todayIso) ?: activeJob?.hourlyRate ?: 13.50
+    val hasSpecialRateToday = activeJob != null && effectiveRate != activeJob.hourlyRate
+
     val estimatedEarnings = if (isClockedIn && activeJob != null) {
-        (paidMillis / 3_600_000.0) * activeJob.hourlyRate
+        (paidMillis / 3_600_000.0) * effectiveRate
     } else 0.0
 
     Box(
@@ -128,13 +139,13 @@ fun ClockScreen(
                             )
                             Spacer(modifier = Modifier.height(10.dp))
                             Text(
-                                text = "Adicione seu primeiro trabalho",
+                                text = strings.noJobsTitle,
                                 style = MaterialTheme.typography.titleLarge,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "Defina o nome do restaurante, valor por hora e tempo de pausa para bater o ponto ou importar sua escala.",
+                                text = strings.noJobsSubtitle,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -147,7 +158,7 @@ fun ClockScreen(
                                     .height(50.dp)
                                     .testTag("clock_add_first_job_button")
                             ) {
-                                Text("Cadastrar trabalho")
+                                Text(strings.btnAddFirstJob)
                             }
                         } else {
                             Row(
@@ -180,14 +191,40 @@ fun ClockScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "${ShiftTimeUtils.formatCurrency(activeJob.hourlyRate, profile.currencySymbol)}/h",
+                                    text = "${ShiftTimeUtils.formatCurrency(effectiveRate, profile.currencySymbol)}/h",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = EmeraldMint,
                                     fontFamily = JetBrainsMonoFamily
                                 )
+                                if (hasSpecialRateToday) {
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Icon(
+                                        imageVector = Icons.Rounded.Star,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
                             }
 
-                            Spacer(modifier = Modifier.height(22.dp))
+                            // Banner for Sunday special rate or special day rate
+                            if (hasSpecialRateToday) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                                ) {
+                                    Text(
+                                        text = strings.sundayPremiumActive,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(20.dp))
 
                             Text(
                                 text = ShiftTimeUtils.formatStopwatch(elapsedMillis),
@@ -207,7 +244,7 @@ fun ClockScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = if (profile.isOnBreak) "Em pausa de lanche" else "Turno em andamento",
+                                        text = if (profile.isOnBreak) strings.statusOnBreak else strings.statusWorking,
                                         style = MaterialTheme.typography.labelMedium,
                                         color = if (profile.isOnBreak) BreakAmber else EmeraldMint
                                     )
@@ -227,8 +264,10 @@ fun ClockScreen(
                             }
 
                             if (!isClockedIn) {
+                                val breakStatus = if (activeJob.unpaidBreak) strings.unpaidBreakLabel else strings.paidBreakLabel
+                                val breakFormatted = String.format(strings.breakMinLabel, activeJob.defaultBreakMinutes)
                                 Text(
-                                    text = "Pausa padrão: ${activeJob.defaultBreakMinutes}m (${if (activeJob.unpaidBreak) "não paga" else "paga"})",
+                                    text = "$breakFormatted ($breakStatus)",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -248,7 +287,7 @@ fun ClockScreen(
                                     Icon(Icons.Rounded.PlayArrow, contentDescription = null)
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = "Iniciar Turno (Clock In)",
+                                        text = strings.btnClockIn,
                                         style = MaterialTheme.typography.titleMedium
                                     )
                                 }
@@ -272,7 +311,7 @@ fun ClockScreen(
                                         Icon(Icons.Rounded.Coffee, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = if (profile.isOnBreak) "Voltar" else "Pausa",
+                                            text = if (profile.isOnBreak) strings.btnEndBreak else strings.btnStartBreak,
                                             style = MaterialTheme.typography.labelLarge
                                         )
                                     }
@@ -292,7 +331,7 @@ fun ClockScreen(
                                         Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = "Encerrar",
+                                            text = strings.btnClockOut,
                                             style = MaterialTheme.typography.labelLarge,
                                             fontWeight = FontWeight.Bold
                                         )
@@ -312,7 +351,7 @@ fun ClockScreen(
                             ) {
                                 Icon(Icons.Rounded.EditNote, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Registrar turno manualmente")
+                                Text(strings.btnManualShift)
                             }
                         }
                     }
@@ -349,50 +388,51 @@ fun ClockScreen(
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Ler Escala do Restaurante (OCR)",
+                                    text = strings.scanRoster,
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Buscando turnos para: ${profile.workerName.ifBlank { "Defina seu nome" }}",
+                                    text = String.format(strings.rosterWorkerLabel, profile.workerName),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.primary
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
-                        Text(
-                            text = "Envie uma foto da escala impressa ou da tela. O app localiza seu nome automaticamente e extrai apenas os seus horários.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+
                         Button(
                             onClick = onScanRosterClicked,
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("scan_roster_ocr_button")
+                                .height(46.dp)
+                                .testTag("clock_scan_roster_button")
                         ) {
-                            Icon(Icons.Rounded.DocumentScanner, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Enviar foto da escala")
+                            Text(strings.btnScanRoster)
                         }
                     }
                 }
             }
 
-            // Recent shifts preview
-            if (recentShifts.isNotEmpty()) {
+            // Recent Shifts
+            item {
+                Text(
+                    text = strings.recentShiftsTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+            }
+
+            if (recentShifts.isEmpty()) {
                 item {
                     Text(
-                        text = "Últimos turnos registrados",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp)
+                        text = strings.noRecentShifts,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                items(recentShifts.take(3).size) { index ->
-                    val shift = recentShifts[index]
+            } else {
+                items(recentShifts.take(6), key = { it.id }) { shift ->
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.surface,
@@ -401,36 +441,31 @@ fun ClockScreen(
                             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
                     ) {
                         Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column {
                                 Text(
-                                    text = "${shift.dateIso} • ${shift.jobName}",
-                                    style = MaterialTheme.typography.titleSmall,
+                                    text = "${ShiftTimeUtils.formatDateWithWeekday(shift.dateIso, language)}  •  ${shift.jobName}",
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "${shift.startTime} - ${shift.endTime}  •  Pausa ${shift.breakMinutes}m  •  Pagas ${ShiftTimeUtils.formatDurationMinutes(shift.paidMinutes)}",
+                                    text = "${shift.startTime} – ${shift.endTime}  •  ${ShiftTimeUtils.formatDurationMinutes(shift.paidMinutes)}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text(
-                                    text = ShiftTimeUtils.formatCurrency(shift.totalPay, profile.currencySymbol),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = EmeraldMint,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontFamily = JetBrainsMonoFamily
                                 )
-                                if (shift.tips > 0.0) {
-                                    Text(
-                                        text = "+${ShiftTimeUtils.formatCurrency(shift.tips, profile.currencySymbol)} tips",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = BreakAmber
-                                    )
-                                }
                             }
+                            Text(
+                                text = ShiftTimeUtils.formatCurrency(shift.totalPay, profile.currencySymbol),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = EmeraldMint,
+                                fontFamily = JetBrainsMonoFamily
+                            )
                         }
                     }
                 }

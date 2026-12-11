@@ -15,14 +15,24 @@ data class YearMonthKey(val year: Int, val monthZeroBased: Int) {
 
     fun toIsoPrefix(): String = String.format(Locale.US, "%04d-%02d", year, monthZeroBased + 1)
 
-    fun displayTitle(): String {
+    fun displayTitle(lang: String = "pt"): String {
         val cal = Calendar.getInstance().apply {
             set(Calendar.YEAR, year)
             set(Calendar.MONTH, monthZeroBased)
             set(Calendar.DAY_OF_MONTH, 1)
         }
-        val fmt = SimpleDateFormat("MMMM 'de' yyyy", Locale("pt", "BR"))
-        return fmt.format(cal.time).lowercase(Locale("pt", "BR"))
+        val locale = when (lang.lowercase()) {
+            "en" -> Locale.US
+            "es" -> Locale("es", "ES")
+            else -> Locale("pt", "BR")
+        }
+        val pattern = when (lang.lowercase()) {
+            "en" -> "MMMM yyyy"
+            else -> "MMMM 'de' yyyy"
+        }
+        val fmt = SimpleDateFormat(pattern, locale)
+        val result = fmt.format(cal.time)
+        return if (lang.equals("en", ignoreCase = true)) result else result.lowercase(locale)
     }
 
     fun daysInMonth(): Int {
@@ -70,6 +80,58 @@ object ShiftTimeUtils {
     fun shortWeekdayForIso(dateIso: String): String {
         val cal = parseIsoToCalendar(dateIso) ?: return ""
         return shortWeekdayFormat.format(cal.time)
+    }
+
+    fun dayOfWeekNameForIso(dateIso: String): String = when (dayOfWeekForIso(dateIso)) {
+        Calendar.SUNDAY -> "SUNDAY"
+        Calendar.MONDAY -> "MONDAY"
+        Calendar.TUESDAY -> "TUESDAY"
+        Calendar.WEDNESDAY -> "WEDNESDAY"
+        Calendar.THURSDAY -> "THURSDAY"
+        Calendar.FRIDAY -> "FRIDAY"
+        Calendar.SATURDAY -> "SATURDAY"
+        else -> "MONDAY"
+    }
+
+    fun localizedWeekdayShort(dow: Int, lang: String = "pt"): String = when (lang.lowercase()) {
+        "en" -> when (dow) {
+            Calendar.SUNDAY -> "Sun"
+            Calendar.MONDAY -> "Mon"
+            Calendar.TUESDAY -> "Tue"
+            Calendar.WEDNESDAY -> "Wed"
+            Calendar.THURSDAY -> "Thu"
+            Calendar.FRIDAY -> "Fri"
+            Calendar.SATURDAY -> "Sat"
+            else -> ""
+        }
+        "es" -> when (dow) {
+            Calendar.SUNDAY -> "Dom"
+            Calendar.MONDAY -> "Lun"
+            Calendar.TUESDAY -> "Mar"
+            Calendar.WEDNESDAY -> "Mié"
+            Calendar.THURSDAY -> "Jue"
+            Calendar.FRIDAY -> "Vie"
+            Calendar.SATURDAY -> "Sáb"
+            else -> ""
+        }
+        else -> when (dow) {
+            Calendar.SUNDAY -> "Dom"
+            Calendar.MONDAY -> "Seg"
+            Calendar.TUESDAY -> "Ter"
+            Calendar.WEDNESDAY -> "Qua"
+            Calendar.THURSDAY -> "Qui"
+            Calendar.FRIDAY -> "Sex"
+            Calendar.SATURDAY -> "Sáb"
+            else -> ""
+        }
+    }
+
+    fun formatDateWithWeekday(dateIso: String, lang: String = "pt"): String {
+        val parts = dateIso.split("-")
+        if (parts.size != 3) return dateIso
+        val weekday = localizedWeekdayShort(dayOfWeekForIso(dateIso), lang)
+        val formattedDate = "${parts[2]}/${parts[1]}/${parts[0]}"
+        return if (weekday.isNotEmpty()) "$formattedDate ($weekday)" else formattedDate
     }
 
     fun dayOfWeekForIso(dateIso: String): Int {

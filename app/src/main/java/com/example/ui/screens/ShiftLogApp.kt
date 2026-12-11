@@ -76,6 +76,7 @@ import com.example.data.model.UserProfile
 import com.example.ui.DataState
 import com.example.ui.MainTab
 import com.example.ui.ShiftViewModel
+import com.example.ui.i18n.AppStrings
 import com.example.util.ShiftTimeUtils
 
 @Composable
@@ -94,6 +95,7 @@ fun ShiftLogApp(
     val selectedJobFilterId by viewModel.selectedJobFilterId.collectAsStateWithLifecycle()
     val calendarGridMode by viewModel.calendarGridMode.collectAsStateWithLifecycle()
     val darkTheme by viewModel.darkTheme.collectAsStateWithLifecycle()
+    val language by viewModel.language.collectAsStateWithLifecycle()
     val nowMillis by viewModel.nowMillis.collectAsStateWithLifecycle()
     val ocrState by viewModel.ocrState.collectAsStateWithLifecycle()
     val actionMessage by viewModel.actionMessage.collectAsStateWithLifecycle()
@@ -138,11 +140,14 @@ fun ShiftLogApp(
 
         is DataState.Success -> {
             val profile = pState.data ?: UserProfile(workerName = fallbackName)
+            val effectiveLanguage = profile.language.ifBlank { language }
+            val strings = AppStrings.get(effectiveLanguage)
+
             if (!profile.profileSetupComplete) {
                 WorkerSetupScreen(
                     initialWorkerName = profile.workerName.ifBlank { fallbackName },
-                    onCompleteSetup = { name, currency, jobName, rate, breakMin ->
-                        viewModel.completeOnboarding(name, currency, jobName, rate, breakMin)
+                    onCompleteSetup = { name, currency, jobName, rate, breakMin, lang ->
+                        viewModel.completeOnboarding(name, currency, jobName, rate, breakMin, lang)
                     }
                 )
                 return
@@ -208,9 +213,9 @@ fun ShiftLogApp(
                             // Job Switcher matching HoursLog screenshot ("CO Coqbul v")
                             val badgeInitials = selectedJob?.initials ?: "ALL"
                             val badgeName = if (selectedJobFilterId == null && jobs.size > 1) {
-                                "Todos (${jobs.size})"
+                                "${strings.allJobs} (${jobs.size})"
                             } else {
-                                selectedJob?.name ?: "Sem local"
+                                selectedJob?.name ?: strings.noJob
                             }
                             val badgeColor = selectedJob?.let { Color(it.colorHex) }
                                 ?: MaterialTheme.colorScheme.primary
@@ -248,7 +253,7 @@ fun ShiftLogApp(
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Icon(
                                         imageVector = Icons.Rounded.KeyboardArrowDown,
-                                        contentDescription = "Selecionar local",
+                                        contentDescription = strings.allJobs,
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
@@ -259,7 +264,7 @@ fun ShiftLogApp(
                                 ) {
                                     if (jobs.size > 1) {
                                         DropdownMenuItem(
-                                            text = { Text("Todos os locais") },
+                                            text = { Text(strings.allJobs) },
                                             onClick = {
                                                 viewModel.setJobFilter(null)
                                                 showJobDropdown = false
@@ -278,7 +283,7 @@ fun ShiftLogApp(
                                         )
                                     }
                                     DropdownMenuItem(
-                                        text = { Text("+ Adicionar novo local") },
+                                        text = { Text(strings.addNewJob) },
                                         onClick = {
                                             showJobDropdown = false
                                             editingJob = null
@@ -296,7 +301,7 @@ fun ShiftLogApp(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.DocumentScanner,
-                                    contentDescription = "Ler foto da escala",
+                                    contentDescription = strings.scanRoster,
                                     tint = MaterialTheme.colorScheme.primary
                                 )
                             }
@@ -314,21 +319,21 @@ fun ShiftLogApp(
                                     onDismissRequest = { showMoreMenu = false }
                                 ) {
                                     DropdownMenuItem(
-                                        text = { Text("Escala: ${profile.workerName}") },
+                                        text = { Text(String.format(strings.rosterWorkerLabel, profile.workerName)) },
                                         onClick = {
                                             showMoreMenu = false
                                             navigateToTab(MainTab.SETTINGS)
                                         }
                                     )
                                     DropdownMenuItem(
-                                        text = { Text("Exportar PDF / Planilha") },
+                                        text = { Text(strings.exportPdfSpreadsheet) },
                                         onClick = {
                                             showMoreMenu = false
                                             navigateToTab(MainTab.REPORT)
                                         }
                                     )
                                     DropdownMenuItem(
-                                        text = { Text("Sair da conta") },
+                                        text = { Text(strings.signOut) },
                                         onClick = {
                                             showMoreMenu = false
                                             onSignOut()
@@ -346,16 +351,23 @@ fun ShiftLogApp(
                             ) {
                                 MainTab.entries.forEach { tab ->
                                     val selected = currentDestination?.hierarchy?.any { it.route == tab.route } == true
+                                    val tabText = when (tab) {
+                                        MainTab.CLOCK -> strings.tabClock
+                                        MainTab.JOBS -> strings.tabJobs
+                                        MainTab.CALENDAR -> strings.tabCalendar
+                                        MainTab.REPORT -> strings.tabReport
+                                        MainTab.SETTINGS -> strings.tabSettings
+                                    }
                                     NavigationBarItem(
                                         selected = selected,
                                         onClick = { navigateToTab(tab) },
                                         icon = {
                                             Icon(
                                                 imageVector = tabIcon(tab, selected),
-                                                contentDescription = tab.label
+                                                contentDescription = tabText
                                             )
                                         },
-                                        label = { Text(tab.label) },
+                                        label = { Text(tabText) },
                                         colors = NavigationBarItemDefaults.colors(
                                             selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                             selectedTextColor = MaterialTheme.colorScheme.onSurface,
@@ -382,16 +394,23 @@ fun ShiftLogApp(
                             ) {
                                 MainTab.entries.forEach { tab ->
                                     val selected = currentDestination?.hierarchy?.any { it.route == tab.route } == true
+                                    val tabText = when (tab) {
+                                        MainTab.CLOCK -> strings.tabClock
+                                        MainTab.JOBS -> strings.tabJobs
+                                        MainTab.CALENDAR -> strings.tabCalendar
+                                        MainTab.REPORT -> strings.tabReport
+                                        MainTab.SETTINGS -> strings.tabSettings
+                                    }
                                     NavigationRailItem(
                                         selected = selected,
                                         onClick = { navigateToTab(tab) },
                                         icon = {
                                             Icon(
                                                 imageVector = tabIcon(tab, selected),
-                                                contentDescription = tab.label
+                                                contentDescription = tabText
                                             )
                                         },
-                                        label = { Text(tab.label) }
+                                        label = { Text(tabText) }
                                     )
                                 }
                             }
@@ -409,6 +428,7 @@ fun ShiftLogApp(
                                     selectedJob = selectedJob,
                                     recentShifts = filteredShifts,
                                     nowMillis = nowMillis,
+                                    language = effectiveLanguage,
                                     onSelectJobClicked = { showJobDropdown = true },
                                     onCreateFirstJob = {
                                         editingJob = null
@@ -436,6 +456,7 @@ fun ShiftLogApp(
                                     jobs = jobs,
                                     shifts = allShifts,
                                     currencySymbol = profile.currencySymbol,
+                                    language = effectiveLanguage,
                                     onAddJob = {
                                         editingJob = null
                                         showJobEditor = true
@@ -454,6 +475,7 @@ fun ShiftLogApp(
                                     shiftsForMonth = shiftsForMonth,
                                     currencySymbol = profile.currencySymbol,
                                     isGridMode = calendarGridMode,
+                                    language = effectiveLanguage,
                                     onToggleGridMode = { viewModel.toggleCalendarGridMode() },
                                     onPreviousMonth = { viewModel.previousMonth() },
                                     onNextMonth = { viewModel.nextMonth() },
@@ -479,9 +501,11 @@ fun ShiftLogApp(
                                 ReportScreen(
                                     workerName = profile.workerName,
                                     selectedMonth = selectedMonth,
+                                    allShifts = filteredShifts,
                                     shiftsForMonth = shiftsForMonth,
                                     currencyCode = profile.currencyCode,
                                     currencySymbol = profile.currencySymbol,
+                                    language = effectiveLanguage,
                                     onPreviousMonth = { viewModel.previousMonth() },
                                     onNextMonth = { viewModel.nextMonth() },
                                     onExportFeedback = { msg ->
@@ -497,6 +521,7 @@ fun ShiftLogApp(
                                     darkTheme = darkTheme,
                                     onSaveWorkerName = { name -> viewModel.updateWorkerName(name) },
                                     onSelectCurrency = { currency -> viewModel.updateCurrency(currency) },
+                                    onSelectLanguage = { lang -> viewModel.updateLanguage(lang) },
                                     onToggleDarkTheme = { enabled -> viewModel.setDarkTheme(enabled) },
                                     onSignOut = onSignOut
                                 )
@@ -510,9 +535,10 @@ fun ShiftLogApp(
                 JobEditorDialog(
                     initialJob = editingJob,
                     currencySymbol = profile.currencySymbol,
+                    language = effectiveLanguage,
                     onDismiss = { showJobEditor = false },
-                    onSave = { id, name, rate, brk, unpaid, color ->
-                        viewModel.addOrUpdateJob(id, name, rate, brk, unpaid, color)
+                    onSave = { id, name, rate, brk, unpaid, color, dayRates ->
+                        viewModel.addOrUpdateJob(id, name, rate, brk, unpaid, color, dayRates)
                         showJobEditor = false
                     }
                 )
@@ -525,6 +551,7 @@ fun ShiftLogApp(
                     initialDateIso = shiftEditorDateIso,
                     defaultJob = selectedJob,
                     currencySymbol = profile.currencySymbol,
+                    language = effectiveLanguage,
                     onDismiss = { showShiftEditor = false },
                     onSave = { existingId, job, dateIso, start, end, brk, unpaid, rate, tips, notes ->
                         viewModel.saveShift(existingId, job, dateIso, start, end, brk, unpaid, rate, tips, notes)
@@ -541,6 +568,7 @@ fun ShiftLogApp(
                 ClockOutDialog(
                     job = job,
                     currencySymbol = profile.currencySymbol,
+                    language = effectiveLanguage,
                     onDismiss = { clockOutJob = null },
                     onConfirmClockOut = { tips, notes ->
                         viewModel.clockOut(profile, job, tips, notes)

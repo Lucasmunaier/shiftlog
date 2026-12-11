@@ -1,11 +1,13 @@
 package com.example.data.model
 
 import androidx.annotation.Keep
+import com.example.util.ShiftTimeUtils
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.Exclude
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
+import java.util.Locale
 
 data class CurrencyOption(
     val code: String,
@@ -50,6 +52,7 @@ data class UserProfile(
     val workerName: String = "",
     val currencyCode: String = "EUR",
     val currencySymbol: String = "€",
+    val language: String = "pt",
     val defaultJobId: String = "",
     val activeClockJobId: String = "",
     val activeClockStartMillis: Long = 0L,
@@ -79,10 +82,19 @@ data class Job(
     val defaultBreakMinutes: Long = 30L,
     val unpaidBreak: Boolean = true,
     val colorHex: Long = 0xFF2979FFL,
+    val dayRates: Map<String, Double> = emptyMap(),
     val archived: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
-)
+) {
+    fun getRateForDate(dateIso: String): Double {
+        val dowName = ShiftTimeUtils.dayOfWeekNameForIso(dateIso)
+        return dayRates[dowName] ?: dayRates[dowName.lowercase(Locale.ROOT)] ?: hourlyRate
+    }
+
+    fun getSpecialDayRates(): Map<String, Double> =
+        dayRates.filter { it.value > 0.0 && it.value != hourlyRate }
+}
 
 @Keep
 @IgnoreExtraProperties

@@ -121,6 +121,9 @@ class ShiftViewModel(
     private val _darkTheme = MutableStateFlow(true)
     val darkTheme: StateFlow<Boolean> = _darkTheme.asStateFlow()
 
+    private val _language = MutableStateFlow("pt")
+    val language: StateFlow<String> = _language.asStateFlow()
+
     private val _nowMillis = MutableStateFlow(System.currentTimeMillis())
     val nowMillis: StateFlow<Long> = _nowMillis.asStateFlow()
 
@@ -133,6 +136,13 @@ class ShiftViewModel(
     init {
         viewModelScope.launch {
             repository.ensureUserProfile(currentUserId, googleDisplayName)
+        }
+        viewModelScope.launch {
+            repository.observeUserProfile(currentUserId).collect { prof ->
+                prof?.language?.let { code ->
+                    if (code.isNotBlank()) _language.value = code
+                }
+            }
         }
         viewModelScope.launch {
             while (true) {
@@ -179,12 +189,21 @@ class ShiftViewModel(
         _darkTheme.value = enabled
     }
 
+    fun updateLanguage(langCode: String) {
+        _language.value = langCode
+        viewModelScope.launch {
+            repository.updateLanguage(currentUserId, langCode)
+                .onFailure { _actionMessage.value = it.localizedMessage ?: "Erro ao salvar idioma." }
+        }
+    }
+
     fun completeOnboarding(
         workerName: String,
         currency: CurrencyOption,
         initialJobName: String?,
         initialHourlyRate: Double,
-        initialBreakMinutes: Long
+        initialBreakMinutes: Long,
+        languageCode: String = _language.value
     ) {
         viewModelScope.launch {
             val result = repository.completeWorkerOnboarding(
@@ -193,7 +212,8 @@ class ShiftViewModel(
                 currency = currency,
                 initialJobName = initialJobName,
                 initialHourlyRate = initialHourlyRate,
-                initialBreakMinutes = initialBreakMinutes
+                initialBreakMinutes = initialBreakMinutes,
+                language = languageCode
             )
             result.onFailure {
                 _actionMessage.value = it.localizedMessage ?: "Erro ao salvar configuração inicial."
@@ -223,7 +243,8 @@ class ShiftViewModel(
         hourlyRate: Double,
         defaultBreakMinutes: Long,
         unpaidBreak: Boolean,
-        colorHex: Long = JOB_COLOR_PALETTE.first()
+        colorHex: Long = JOB_COLOR_PALETTE.first(),
+        dayRates: Map<String, Double> = emptyMap()
     ) {
         viewModelScope.launch {
             if (existingJobId == null) {
@@ -233,7 +254,8 @@ class ShiftViewModel(
                     hourlyRate = hourlyRate,
                     defaultBreakMinutes = defaultBreakMinutes,
                     unpaidBreak = unpaidBreak,
-                    colorHex = colorHex
+                    colorHex = colorHex,
+                    dayRates = dayRates
                 ).onSuccess { newId ->
                     repository.updateDefaultJob(currentUserId, newId)
                     _actionMessage.value = "Local \"$name\" adicionado."
@@ -248,7 +270,8 @@ class ShiftViewModel(
                     hourlyRate = hourlyRate,
                     defaultBreakMinutes = defaultBreakMinutes,
                     unpaidBreak = unpaidBreak,
-                    colorHex = colorHex
+                    colorHex = colorHex,
+                    dayRates = dayRates
                 ).onSuccess {
                     _actionMessage.value = "Local \"$name\" atualizado."
                 }.onFailure {
@@ -338,7 +361,7 @@ class ShiftViewModel(
                 endTime = endTime,
                 breakMinutes = totalBreak,
                 unpaidBreak = job.unpaidBreak,
-                hourlyRate = job.hourlyRate,
+                hourlyRate = job.getRateForDate(dateIso),
                 tips = tips,
                 notes = notes,
                 source = ShiftSource.CLOCK
